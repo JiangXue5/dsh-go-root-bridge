@@ -110,6 +110,52 @@ print(json.dumps({"ret": ret, "uid": uid}))
 else:
     out['root'] = False
 
+# ④-a 本机 root 服务通道（KSU 模块，127.0.0.1:47200 + token）——不依赖 adb
+out['rootd'] = False
+try:
+    import base64 as _b64, socket as _sk
+    tok = open('/root/.dsh/rb_token').read().strip()
+    c = _sk.create_connection(('127.0.0.1', 47200), timeout=10)
+    c.settimeout(15)
+    c.sendall((tok + '\n' + _b64.b64encode(b'id -u').decode() + '\n').encode())
+    buf = b''
+    while b'__RB_END__' not in buf:
+        ch = c.recv(4096)
+        if not ch:
+            break
+        buf += ch
+    c.close()
+    lines = buf.decode('utf-8', 'replace').replace('__RB_END__', '').strip().splitlines()
+    out['rootd'] = bool(lines) and lines[-1].strip() == '0'
+    if out['rootd']:
+        out['root'] = True
+        out['backend'] = 'rootd'
+except Exception as e:
+    out['rootd_err'] = type(e).__name__
+
+# ④-b adb root 通道：KSU 3.x 已移除 reboot 超级调用，改由无线调试 su 提权
+out['adb_root'] = False
+try:
+    r = subprocess.run(['/usr/bin/adb', 'devices'], capture_output=True, text=True, timeout=8)
+    serial = None
+    for line in r.stdout.splitlines()[1:]:
+        f = line.split()
+        if len(f) > 1 and f[1] == 'device':
+            serial = f[0]
+            break
+    out['adb_serial'] = serial
+    if serial:
+        q = subprocess.run(['/usr/bin/adb', '-s', serial, 'shell', 'su', '-c', 'id -u'],
+                           capture_output=True, text=True, timeout=25)
+        last = (q.stdout + q.stderr).strip().splitlines()[-1:]
+        out['adb_root'] = bool(last) and last[0].strip() == '0'
+        if out['adb_root']:
+            out['root'] = True
+            if not out.get('rootd'):
+                out['backend'] = 'adb'
+except Exception as e:
+    out['adb_err'] = type(e).__name__
+
 # ⑤ Root 桥状态；不在线则自动拉起监督器（脱离进程组常驻）
 def bridge_online():
     import socket as _s
@@ -137,9 +183,9 @@ except Exception as e:
     out['bridge_err'] = type(e).__name__
     # 自愈：拉起监督器（setsid 脱离，不随本进程退出）
     try:
-        subprocess.Popen(['/bin/sh', START],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
+        sup = subprocess.Popen(['/bin/sh', START],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, start_new_session=True)
         import time
         for _ in range(20):  # 最多等 40s（含提权重试）
             time.sleep(2)
@@ -152,6 +198,9 @@ except Exception as e:
                     break
             except Exception:
                 pass
+            if sup.poll() is not None:  # 监督器已放弃，不再空等
+                out['bridge_err'] = 'supervisor-exit'
+                break
     except Exception as e2:
         out['bridge_err'] = 'respawn:' + type(e2).__name__
 
