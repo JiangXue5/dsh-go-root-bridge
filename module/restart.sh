@@ -2,6 +2,7 @@
 # 重启 rootd：先收掉旧 nc 与旧 service.sh，再拉起模块服务
 BB=/data/adb/ksu/bin/busybox
 SELF=$$
+D=/data/adb/dsh/bridge
 pat1='nc -lk -s 127.0.0.1'
 pat2='modules/dsh_rootbridge/service.sh'
 for pat in "$pat1" "$pat2"; do

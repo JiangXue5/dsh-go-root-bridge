@@ -1,6 +1,6 @@
 {
   "name": "dsh-go-root-bridge",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Root bridge panel for dsh-go: kernel-level su escalation status, full-disk file access bridge (requires KernelSU-granted uid). Root 桥接面板：内核提权状态 + 全盘文件桥。",
   "license": "MIT",
   "private": false,

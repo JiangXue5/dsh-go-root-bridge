@@ -1,10 +1,11 @@
 #!/system/bin/sh
 # rootd 连接处理器：第 1 行 token，第 2 行 base64 命令，输出后跟 __RB_END__
-# v1.1：审计日志、超时、输出上限、临时文件清理、错误分级
+# v1.2：审计日志、超时、输出上限、临时文件清理、错误分级
 BB=/data/adb/ksu/bin/busybox
-D=/data/adb/dsh_rb
+D=/data/adb/dsh/bridge
 AUDIT=$D/audit.log
 MAXOUT=8000000
+mkdir -p "$D" 2>/dev/null
 
 cleanup() { [ -n "$TMP" ] && rm -f "$TMP"; }
 trap cleanup EXIT INT TERM
