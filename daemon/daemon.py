@@ -62,17 +62,12 @@ def adb_root_ok():
         return False
 
 
-def rootd_exec(cmd, timeout=90):
-    """经本机 root 通道（KSU 模块常驻服务，127.0.0.1 + token）执行命令。"""
-    try:
-        tok = open(TOKEN_FILE).read().strip()
-    except OSError:
-        tok = ''
+def _rootd_round(cmd, tok, timeout):
     c = socket.create_connection(ROOTD, timeout=min(timeout, 20))
     c.settimeout(timeout)
     c.sendall((tok + '\n' + base64.b64encode(cmd.encode('utf-8')).decode() + '\n').encode())
     buf = b''
-    while b'__RB_END__' not in buf:
+    while b'__RB_END__' not in buf and b'__RB_DENY__' not in buf:
         ch = c.recv(65536)
         if not ch:
             break
@@ -80,7 +75,41 @@ def rootd_exec(cmd, timeout=90):
         if len(buf) > 64 * 1024 * 1024:
             break
     c.close()
-    return buf.decode('utf-8', 'replace').replace('__RB_END__', '')
+    return buf.decode('utf-8', 'replace')
+
+
+def rootd_sync(timeout=30):
+    """请宿主侧把 token 重新同步进容器（容器重建 / token 失配时用）。"""
+    try:
+        c = socket.create_connection(ROOTD, timeout=min(timeout, 10))
+        c.settimeout(timeout)
+        c.sendall(b'__RB_SYNC__\n')
+        buf = b''
+        while b'__RB_SYNCED__' not in buf:
+            ch = c.recv(4096)
+            if not ch:
+                break
+            buf += ch
+        c.close()
+        return buf.decode('utf-8', 'replace').strip()
+    except OSError as e:
+        return '__RB_SYNC_FAIL__ %s' % e
+
+
+def rootd_exec(cmd, timeout=90):
+    """经本机 root 通道（KSU 模块常驻服务，127.0.0.1 + token）执行命令。"""
+    for attempt in (0, 1):
+        try:
+            tok = open(TOKEN_FILE).read().strip()
+        except OSError:
+            tok = ''
+        out = _rootd_round(cmd, tok, timeout)
+        if '__RB_DENY__' not in out:
+            return out.replace('__RB_END__', '')
+        if attempt == 1:
+            break
+        rootd_sync()  # token 失配：请宿主重推一次，再试
+    return '__RB_DENY__'
 
 
 def rootd_ok():
@@ -306,6 +335,8 @@ ADB_OPS = {'list': lambda a: adb_op_list(a['path']),
 
 def handle(req):
     op = req.get('op')
+    if op == 'sync':  # 请宿主重推 token（不计入后端分发，rootd/adb 都能用）
+        return {'ok': True, 'out': rootd_sync()}
     fn = (ADB_OPS if BACKEND in ('adb', 'rootd') else OPS).get(op)
     if fn is None:
         return {'ok': False, 'err': 'unknown op'}
