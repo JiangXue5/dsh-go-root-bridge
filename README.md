@@ -44,9 +44,9 @@ rb stat host:/path / rb mkdir host:/path / rb rm host:/path
 
 路径默认落在容器 rootfs；宿主真实路径加 `host:` 前缀（`/data`、`/system`、`/sdcard`、`/proc`…）。
 
-## KSU 模块 `dsh_rootbridge`（v1.3）
+## KSU 模块 `dsh_rootbridge`（v1.4）
 
-源码在 `module/`，打包好的 `dsh_rootbridge-1.3.zip` 可直接在 KSU 管理器安装，然后重启手机。
+源码在 `module/`，打包好的 `dsh_rootbridge-1.4.zip` 可直接在 KSU 管理器安装，然后重启手机。
 
 - **rootfs 自动探测**：扫 `/data/data/*/files/runtime/rootfs`、`/data/user/*/*/files/runtime/rootfs`，按 `bin/bash` / `opt/dsh` / `rb_token` 命中；uid/gid 用 `stat` 现取，换包名或开工作资料也不用改脚本
 - **token**：`/data/adb/dsh/bridge/token`（24 字节随机，0600），每小时同步一份进容器 `root/.dsh/rb_token`，容器重建后自动恢复
@@ -54,6 +54,21 @@ rb stat host:/path / rb mkdir host:/path / rb rm host:/path
 - **执行保护**：`timeout 300`、输出上限 8 MB、临时文件 `trap` 清理
 - **状态文件**：`/data/adb/dsh/status` 写 pid、端口、rootfs、版本、handler 与 token 的 md5，诊断面板直读
 - **自愈**：`nc` 退出后 2 秒重启；`restart.sh` 供面板一键重启；`__RB_SYNC__` 让容器在 token 失配时请宿主重推一份（只写文件、不回传 token），daemon 收到 `__RB_DENY__` 会自动重试一次
+
+## 全自动（v1.3 起）
+
+装完两样东西之后不需要再点任何按钮：
+
+| 环节 | 谁来做 |
+|---|---|
+| `rb` 命令铺到 `/root/bin/rb` + `/usr/local/bin/rb` | 插件加载时自动写（内容变了才重写） |
+| daemon 常驻 + 掉线重拉 | 插件每小时守一次；`daemon/start.sh` 监督器永不放弃（退避最长 60s） |
+| daemon 找不到 root 时 | 常驻等待，每 10 秒轮询 rootd / adb / 内核通道，谁先可用就接谁 |
+| token 同步（容器重建、换包名） | 模块 `service.sh` 每 2 秒对齐一次；失配时 daemon 还会发 `__RB_SYNC__` 让宿主重推 |
+| 旧目录清理 | 开机自动跑 `tidy()` |
+| 会话说明块 | 插件加载时写入 `~/.dsh/AGENTS.md` |
+
+唯一的一次人工动作：**装模块后重启一次手机**（KernelSU 只在开机时执行模块脚本），之后开机即用。
 
 ## 目录规范（v1.2 起）
 
@@ -84,10 +99,10 @@ rb stat host:/path / rb mkdir host:/path / rb rm host:/path
 dsh plugin --profile web add dsh-go-root-bridge
 
 # 或直接装 tarball
-dsh plugin --profile web add /path/dsh-go-root-bridge-1.2.1.tgz
+dsh plugin --profile web add /path/dsh-go-root-bridge-1.3.0.tgz
 ```
 
-模块：KSU 管理器 → 模块 → 从本地安装 `dsh_rootbridge-1.3.zip` → 重启手机。
+模块：KSU 管理器 → 模块 → 从本地安装 `dsh_rootbridge-1.4.zip` → 重启手机。
 
 装完在「引擎」页检查：`daemon.log` 首行应为
 `{"bridge": "online", "uid": 0, "backend": "rootd", …}`。

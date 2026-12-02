@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# KSU 模块 v1.2：开机常驻 127.0.0.1 root 命令通道（token 鉴权，只回环）
+# KSU 模块 v1.3：开机常驻 127.0.0.1 root 命令通道（token 鉴权，只回环）
 # 目录规范：/data/adb/dsh/bridge 放运行状态，/data/adb/dsh/tmp 放临时文件
 # 相对 v1.1：统一数据目录、开机迁移并清理历史遗留路径、状态文件加 layout 字段
 MODDIR=${0%/*}
@@ -52,13 +52,16 @@ tidy() {
 tidy
 
 # ---- 自动找容器 rootfs（换包名 / 工作资料也能命中）----
-ROOTFS=""
-for r in /data/data/*/files/runtime/rootfs /data/user/*/*/files/runtime/rootfs; do
-  [ -d "$r/root" ] || continue
-  if [ -x "$r/bin/bash" ] || [ -d "$r/opt/dsh" ] || [ -f "$r/root/.dsh/rb_token" ]; then
-    ROOTFS=$r; break
-  fi
-done
+find_rootfs() {
+  for r in /data/data/*/files/runtime/rootfs /data/user/*/*/files/runtime/rootfs; do
+    [ -d "$r/root" ] || continue
+    if [ -x "$r/bin/bash" ] || [ -d "$r/opt/dsh" ] || [ -f "$r/root/.dsh/rb_token" ]; then
+      echo "$r"; return 0
+    fi
+  done
+  return 1
+}
+ROOTFS=$(find_rootfs)
 
 write_status() {
   {
@@ -86,15 +89,18 @@ sync_token() {
   "$BB" chown "$uid:$gid" "$ROOTFS/root/.dsh/rb_token" 2>/dev/null
 }
 
-echo "$("$BB" date '+%F %T') service start v1.2 base=$BASE rootfs=${ROOTFS:-none}" >> "$LOG"
+echo "$("$BB" date '+%F %T') service start v1.3 base=$BASE rootfs=${ROOTFS:-none}" >> "$LOG"
 sync_token
 write_status
 
 i=0
 while true; do
   i=$((i+1))
-  # 每小时同步一次 token / 状态，防止容器重建后失联
-  [ $((i % 1800)) -eq 0 ] && { sync_token; write_status; tidy >/dev/null 2>&1; }
+  # 每轮都对齐 token：容器重建 / 换包名 / 首次开机都不会失联
+  [ -n "$ROOTFS" ] || ROOTFS=$(find_rootfs)
+  [ -n "$ROOTFS" ] && sync_token
+  # 每小时刷一次状态并顺手清理
+  [ $((i % 1800)) -eq 0 ] && { write_status; tidy >/dev/null 2>&1; }
   # 日志别无限长
   sz=$("$BB" stat -c %s "$LOG" 2>/dev/null)
   [ -n "$sz" ] && [ "$sz" -gt 262144 ] && { "$BB" tail -n 200 "$LOG" > "$LOG.tmp"; "$BB" mv -f "$LOG.tmp" "$LOG"; }

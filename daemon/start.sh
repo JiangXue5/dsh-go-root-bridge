@@ -1,6 +1,6 @@
 #!/bin/sh
-# Root 桥监督器：守护进程异常退出后重启；连续秒退（多半是提权失败）就退避并停手，
-# 避免在没有内核通道的设备上空转刷日志。
+# Root 桥监督器：常驻，daemon 退出就拉起；不会自己放弃（退避最长 60 秒），
+# 这样模块装好、手机重启、容器重建之后都能自动恢复，不需要人工点按钮。
 DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 LOG="$DIR/daemon.log"
 fails=0
@@ -14,10 +14,10 @@ while true; do
   fi
   if [ $((now - start)) -lt 10 ]; then
     fails=$((fails + 1))
-    [ "$fails" -ge 3 ] && { echo "[supervisor] give up after $fails quick failures" >> "$LOG"; exit 1; }
-    sleep 5
+    [ "$fails" -gt 6 ] && fails=6
+    sleep $((fails * 10))
   else
     fails=0
-    sleep 2
+    sleep 3
   fi
 done

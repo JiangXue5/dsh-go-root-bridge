@@ -9,6 +9,7 @@ import os
 import socket
 import subprocess
 import sys
+import time
 
 SOCK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.rootbridge.sock')
 HOST_PREFIX = '/proc/1/root'
@@ -346,6 +347,21 @@ def handle(req):
         return {'ok': False, 'err': '%s: %s' % (type(e).__name__, e)}
 
 
+def pick_backend():
+    """依次尝试内核通道 / rootd / adb，成功即固定下来。"""
+    try:
+        if escalate():
+            return
+    except Exception:
+        pass
+    if rootd_ok():
+        return
+    try:
+        use_adb()
+    except Exception:
+        pass
+
+
 def main():
     # 先在容器视图里建好 socket（提权后 mount 视图会切换，但已打开的 fd 依然有效）
     try:
@@ -356,14 +372,26 @@ def main():
     srv.bind(SOCK)
     os.chmod(SOCK, 0o600)
     srv.listen(8)
-    if not escalate() and not rootd_ok() and not use_adb():
-        print(json.dumps({'bridge': 'escalate-failed'}), flush=True)
-        sys.exit(1)
-    print(json.dumps({'bridge': 'online', 'uid': 0 if BACKEND in ('adb', 'rootd') else read_uid(),
-                      'backend': BACKEND, 'serial': ADB_SERIAL, 'sock': SOCK}), flush=True)
-    sys.stdout.flush()
+    srv.settimeout(5)
+    print(json.dumps({'bridge': 'waiting', 'sock': SOCK}), flush=True)
+
+    last_try = 0.0
+    announced = False
     while True:
-        conn, _ = srv.accept()
+        # 没有可用后端时，每 10 秒轮询一次（开机后 rootd 起来即自动接上）
+        if BACKEND is None and time.time() - last_try > 10:
+            last_try = time.time()
+            pick_backend()
+            if BACKEND and not announced:
+                announced = True
+                print(json.dumps({'bridge': 'online', 'uid': 0, 'backend': BACKEND,
+                                  'serial': ADB_SERIAL, 'sock': SOCK}), flush=True)
+        try:
+            conn, _ = srv.accept()
+        except socket.timeout:
+            continue
+        except OSError:
+            break
         try:
             conn.settimeout(120)
             buf = b''
