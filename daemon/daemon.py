@@ -20,7 +20,7 @@ ADB = '/usr/bin/adb'
 ROOTFS = '/data/data/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs'
 PASSTHRU = ('/sdcard', '/storage', '/dev', '/proc', '/sys', '/data', '/system',
             '/vendor', '/apex', '/mnt/media_rw', '/acct')
-BACKEND = 'kernel'
+BACKEND = None  # None=尚未拿到 root；'kernel'|'rootd'|'adb' 由探测决定
 ADB_SERIAL = None
 ROOTD = ('127.0.0.1', 47200)
 TOKEN_FILE = '/root/.dsh/rb_token'
@@ -157,10 +157,12 @@ def escalate():
             if 0 <= v < 1024:
                 libc.ioctl(v, 0x4B01, 0)  # KSU_IOCTL_GRANT_ROOT
                 if read_uid() == 0:
+                    global BACKEND
+                    BACKEND = 'kernel'
                     return True
         except Exception:
             pass
-    return read_uid() == 0
+    return False
 
 
 def use_adb():
@@ -338,6 +340,8 @@ def handle(req):
     op = req.get('op')
     if op == 'sync':  # 请宿主重推 token（不计入后端分发，rootd/adb 都能用）
         return {'ok': True, 'out': rootd_sync()}
+    if BACKEND is None and op not in ('sync',):
+        return {'ok': False, 'err': 'no-backend'}  # 容器里的 proot 会把 uid 显示成 0，不能当真
     fn = (ADB_OPS if BACKEND in ('adb', 'rootd') else OPS).get(op)
     if fn is None:
         return {'ok': False, 'err': 'unknown op'}
@@ -363,6 +367,14 @@ def pick_backend():
 
 
 def main():
+    # 单实例锁：多个监督器并存时只有一个能绑定 socket
+    try:
+        import fcntl
+        lk = open(SOCK + '.lock', 'w')
+        fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print(json.dumps({'bridge': 'dup-instance'}), flush=True)
+        sys.exit(0)
     # 先在容器视图里建好 socket（提权后 mount 视图会切换，但已打开的 fd 依然有效）
     try:
         os.remove(SOCK)
