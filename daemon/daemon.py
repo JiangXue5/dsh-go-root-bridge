@@ -13,6 +13,101 @@ import sys
 SOCK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.rootbridge.sock')
 HOST_PREFIX = '/proc/1/root'
 
+# ── adb root 后端（KSU 3.x 移除了 reboot 超级调用，改走 adb shell su）
+import shlex
+ADB = '/usr/bin/adb'
+ROOTFS = '/data/data/io.github.ccch1mneyyy.dsh_app/files/runtime/rootfs'
+PASSTHRU = ('/sdcard', '/storage', '/dev', '/proc', '/sys', '/data', '/system',
+            '/vendor', '/apex', '/mnt/media_rw', '/acct')
+BACKEND = 'kernel'
+ADB_SERIAL = None
+ROOTD = ('127.0.0.1', 47200)
+TOKEN_FILE = '/root/.dsh/rb_token'
+
+
+def adb_raw(args, timeout=90, stdin=None):
+    if isinstance(stdin, str):
+        stdin = stdin.encode()
+    cmd = [ADB] + (['-s', ADB_SERIAL] if ADB_SERIAL else []) + args
+    r = subprocess.run(cmd, capture_output=True, timeout=timeout, input=stdin)
+    out = r.stdout or b''
+    if isinstance(stdin, str):
+        return out.decode('utf-8', 'replace')
+    return (out + (r.stderr or b'')).decode('utf-8', 'replace') if isinstance(r.stdout, bytes) else out
+
+
+def _su_exec(cmd, timeout=90):
+    # adb shell 会把 argv 拼成一行交给设备 shell，必须自己带上引号
+    return adb_raw(['shell', 'su -c ' + shlex.quote(cmd)], timeout)
+
+
+def adb_root_ok():
+    """无线调试 shell 是否已通过 KSU 拿到 root（uid=0）。"""
+    global ADB_SERIAL
+    try:
+        out = adb_raw(['devices'], 10)
+        for line in out.splitlines()[1:]:
+            f = line.split()
+            if len(f) >= 2 and f[1] == 'device':
+                ADB_SERIAL = f[0]
+                break
+    except Exception:
+        return False
+    if not ADB_SERIAL:
+        return False
+    try:
+        r = su_exec('id -u', 20).strip().splitlines()
+        return bool(r) and r[-1].strip() == '0'
+    except Exception:
+        return False
+
+
+def rootd_exec(cmd, timeout=90):
+    """经本机 root 通道（KSU 模块常驻服务，127.0.0.1 + token）执行命令。"""
+    try:
+        tok = open(TOKEN_FILE).read().strip()
+    except OSError:
+        tok = ''
+    c = socket.create_connection(ROOTD, timeout=min(timeout, 20))
+    c.settimeout(timeout)
+    c.sendall((tok + '\n' + base64.b64encode(cmd.encode('utf-8')).decode() + '\n').encode())
+    buf = b''
+    while b'__RB_END__' not in buf:
+        ch = c.recv(65536)
+        if not ch:
+            break
+        buf += ch
+        if len(buf) > 64 * 1024 * 1024:
+            break
+    c.close()
+    return buf.decode('utf-8', 'replace').replace('__RB_END__', '')
+
+
+def rootd_ok():
+    global BACKEND
+    try:
+        r = rootd_exec('id -u', 20).strip().splitlines()
+        if r and r[-1].strip() == '0':
+            BACKEND = 'rootd'
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def su_exec(cmd, timeout=90):
+    return rootd_exec(cmd, timeout) if BACKEND == 'rootd' else _su_exec(cmd, timeout)
+
+
+def host_path(path):
+    """容器路径 → 宿主路径。host: 前缀直通；Android 系统路径直通；其余落在 rootfs 下。"""
+    if path.startswith('host:'):
+        return path[5:]
+    for pre in PASSTHRU:
+        if path == pre or path.startswith(pre + '/'):
+            return path
+    return ROOTFS + path
+
 
 def read_uid():
     for line in open('/proc/self/status'):
@@ -36,6 +131,14 @@ def escalate():
         except Exception:
             pass
     return read_uid() == 0
+
+
+def use_adb():
+    global BACKEND
+    if adb_root_ok():
+        BACKEND = 'adb'
+        return True
+    return False
 
 
 def real(path):
@@ -113,9 +216,97 @@ OPS = {'list': lambda a: op_list(a['path']),
        'exec': lambda a: op_exec(a['cmd'], a.get('timeout', 30))}
 
 
+# ── adb 后端的各项操作（设备端执行，真实 uid 0）
+def _basename(p):
+    p = p.rstrip('/')
+    return p.rsplit('/', 1)[-1] or '/', (p if p else '/')
+
+
+def adb_op_list(path):
+    p = host_path(path)
+    out = su_exec("find %s -maxdepth 1 -mindepth 1 -exec stat -c '%%F|%%s|%%n' {} +" % shlex.quote(p))
+    items = []
+    for line in out.splitlines():
+        parts = line.split('|', 2)
+        if len(parts) != 3:
+            continue
+        kind, size, full = parts
+        name = full.rstrip('/').rsplit('/', 1)[-1]
+        items.append({'name': name, 'dir': kind.startswith('directory'),
+                      'size': int(size) if size.isdigit() else 0})
+    items.sort(key=lambda x: (not x['dir'], x['name']))
+    return {'ok': True, 'items': items[:500]}
+
+
+def adb_op_read(path, max_bytes=4 * 1024 * 1024):
+    p = host_path(path)
+    out = su_exec('base64 %s' % shlex.quote(p), 120)
+    out = ''.join(out.split())
+    data = base64.b64decode(out) if out else b''
+    cut = data[:max_bytes]
+    return {'ok': True, 'b64': base64.b64encode(cut).decode(), 'size': len(cut),
+            'trunc': len(data) > max_bytes}
+
+
+def adb_op_write(path, b64):
+    p = host_path(path)
+    d = shlex.quote(os.path.dirname(p) or '/')
+    su_exec('mkdir -p ' + d, 30)
+    if BACKEND == 'rootd':
+        tmp = '/data/adb/dsh_rb/.up.b64'
+        CH = 180000
+        first = True
+        for i in range(0, len(b64), CH):
+            redir = '>' if first else '>>'
+            su_exec("printf '%s' " + shlex.quote(b64[i:i + CH]) + ' ' + redir + ' ' + tmp, 120)
+            first = False
+        out = su_exec('base64 -d %s > %s && rm -f %s && echo OK' % (tmp, shlex.quote(p), tmp), 120)
+    else:
+        tmp = '/data/local/tmp/.rb_upload.b64'
+        adb_raw(['shell', 'rm -f ' + tmp])
+        adb_raw(['shell', 'cat > ' + tmp], 120, stdin=b64)
+        out = su_exec('base64 -d %s > %s && rm -f %s && echo OK' % (tmp, shlex.quote(p), tmp), 120)
+    if 'OK' not in out:
+        return {'ok': False, 'err': out.strip()[:300]}
+    return {'ok': True}
+
+
+def adb_op_stat(path):
+    p = host_path(path)
+    out = su_exec("stat -c '%%s|%%f|%%Y' %s" % shlex.quote(p), 30).strip().splitlines()
+    if not out:
+        return {'ok': False, 'err': 'stat empty'}
+    size, mode, mtime = (out[-1].split('|') + ['0', '0', '0'])[:3]
+    return {'ok': True, 'size': int(size), 'mode': oct(int(mode, 16)) if mode else '0o0',
+            'mtime': int(float(mtime)) if mtime else 0}
+
+
+def adb_op_mkdir(path):
+    su_exec('mkdir -p %s' % shlex.quote(host_path(path)), 30)
+    return {'ok': True}
+
+
+def adb_op_rm(path):
+    su_exec('rm -rf %s' % shlex.quote(host_path(path)), 60)
+    return {'ok': True}
+
+
+def adb_op_exec(cmd, timeout=60):
+    return {'ok': True, 'out': su_exec(cmd, timeout)[:200000]}
+
+
+ADB_OPS = {'list': lambda a: adb_op_list(a['path']),
+           'read': lambda a: adb_op_read(a['path'], a.get('max', 4 * 1024 * 1024)),
+           'write': lambda a: adb_op_write(a['path'], a['b64']),
+           'stat': lambda a: adb_op_stat(a['path']),
+           'mkdir': lambda a: adb_op_mkdir(a['path']),
+           'rm': lambda a: adb_op_rm(a['path']),
+           'exec': lambda a: adb_op_exec(a['cmd'], a.get('timeout', 60))}
+
+
 def handle(req):
     op = req.get('op')
-    fn = OPS.get(op)
+    fn = (ADB_OPS if BACKEND in ('adb', 'rootd') else OPS).get(op)
     if fn is None:
         return {'ok': False, 'err': 'unknown op'}
     try:
@@ -134,10 +325,11 @@ def main():
     srv.bind(SOCK)
     os.chmod(SOCK, 0o600)
     srv.listen(8)
-    if not escalate():
+    if not escalate() and not rootd_ok() and not use_adb():
         print(json.dumps({'bridge': 'escalate-failed'}), flush=True)
         sys.exit(1)
-    print(json.dumps({'bridge': 'online', 'uid': read_uid(), 'sock': SOCK}), flush=True)
+    print(json.dumps({'bridge': 'online', 'uid': 0 if BACKEND in ('adb', 'rootd') else read_uid(),
+                      'backend': BACKEND, 'serial': ADB_SERIAL, 'sock': SOCK}), flush=True)
     sys.stdout.flush()
     while True:
         conn, _ = srv.accept()

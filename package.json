@@ -1,6 +1,6 @@
 {
   "name": "dsh-go-root-bridge",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Root bridge panel for dsh-go: kernel-level su escalation status, full-disk file access bridge (requires KernelSU-granted uid). Root 桥接面板：内核提权状态 + 全盘文件桥。",
   "license": "MIT",
   "private": false,
@@ -17,6 +17,7 @@
   "files": [
     "lib/",
     "daemon/",
+    "module/",
     "probes.py",
     "icon.png",
     "README.md",
@@ -47,6 +48,18 @@
             "en": "Permissions"
           },
           "icon": "power",
+          "placement": [
+            "session.tab",
+            "features"
+          ]
+        },
+        {
+          "id": "diag",
+          "title": {
+            "zh": "Root 诊断",
+            "en": "Root diagnostics"
+          },
+          "icon": "bug",
           "placement": [
             "session.tab",
             "features"

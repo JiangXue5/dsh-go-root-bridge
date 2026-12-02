@@ -1,46 +1,89 @@
 # dsh-go-root-bridge · Root 桥接
 
-> by [Koshca](https://github.com/saul-soul)
+> 上游：[Koshca](https://github.com/saul-soul) · 本分支加装了 rootd 模块通道、诊断面板与会话注入
 
-dsh-go 原生插件：在 Root 桥接面板实时查看内核提权状态，并提供一条基于 KernelSU
-授权的「全盘文件桥」。适用于已 root（KernelSU / KowSU 等内核级方案）的设备。
+dsh-go 原生插件：给容器内的 Agent 一条**不依赖 adb**的 root 通道，并在 App 里提供权限状态与诊断面板。
+适用于 KernelSU 系（KSU / KowSU 等内核级 root）设备。
 
-## 功能
+## 现在怎么拿 root
 
-- **权限状态面板**：uid、内核授权钩子、reboot 通道、驱动 fd、Root 桥在线状态
-- **自动提权**：利用 KernelSU 内核接口（reboot 超级调用 → 驱动 fd → `GRANT_ROOT`），
-  在引擎容器内拿到真实 root 凭据（`u:r:ksu:s0`）
-- **全盘文件桥**：root 守护进程通过 unix socket 提供全盘读写 / 列目录 / 执行，
-  宿主路径用 `host:` 前缀穿透容器视图
-- **自愈**：桥掉线后，面板「重新探测」会自动拉起守护进程（独立会话常驻）
+两条通道，插件自动选可用的一条：
 
-## 前置条件
+| 通道 | 原理 | 依赖 |
+|---|---|---|
+| **rootd**（默认） | KSU 模块 `dsh_rootbridge` 在开机时用 busybox `nc` 常驻 `127.0.0.1:47200`，token 鉴权、只回环；容器内的 daemon 连它执行命令 | 装一次模块 + 重启手机 |
+| **adb**（兜底） | `adb shell su -c '…'` | 无线调试配对 + KSU 里给 Shell 授权 |
 
-- 设备已安装内核级 root（KernelSU 系），且 **本 App 的 uid 已在管理器中授权**
-- 授权与提权全部走内核 allowlist 校验，不需要也不修改任何 SELinux 策略
+容器内的 root 执行实测：`uid=0(root) … context=u:r:ksu:s0`。
+
+## 面板
+
+- **权限状态**（`perms`）：提权状态、内核钩子、adb 状态、uid、reboot 通道、无线调试配对表单，以及「重新探测 / 注入说明 / 移除说明 / 复制报告」。
+- **Root 诊断**（`diag`）：rootd 的 pid 与运行时长、端口、模块版本、socket 往返耗时；检查清单（root 执行 / 47200 监听 / 模块文件 / token 与 handler / 延迟）；「重新自检 / 重启 rootd / 复制诊断」。
+
+两个面板都在对话详情页「插件」页签与「全部功能」里。
+
+## 会话注入（新对话自动知道）
+
+插件加载时会把一段带 `<!-- dsh-go-root-bridge:start/end -->` 标记的说明写进 `~/.dsh/AGENTS.md`：
+通道类型、uid、调用方式（`rb exec/list/read/write/stat/rm/mkdir`）、`host:` 前缀规则、何时不该用。
+重复执行只替换自己那段；面板里可一键「移除说明」。
+
+## 命令行
+
+容器内已装 `rb`（`/usr/local/bin/rb`，软链到 `/root/bin/rb`）：
+
+```sh
+rb ping                                  # 打印 id
+rb exec 'id'
+rb list host:/data/adb
+rb read host:/data/adb/ksu/log/dmesg.log | tail
+rb write host:/data/local/tmp/x - < x    # 内容走 stdin
+rb stat host:/path / rb mkdir host:/path / rb rm host:/path
+```
+
+路径默认落在容器 rootfs；宿主真实路径加 `host:` 前缀（`/data`、`/system`、`/sdcard`、`/proc`…）。
+
+## KSU 模块 `dsh_rootbridge`（v1.1）
+
+源码在 `module/`，打包好的 `dsh_rootbridge-1.1.zip` 可直接在 KSU 管理器安装，然后重启手机。
+
+- **rootfs 自动探测**：扫 `/data/data/*/files/runtime/rootfs`、`/data/user/*/*/files/runtime/rootfs`，按 `bin/bash` / `opt/dsh` / `rb_token` 命中；uid/gid 用 `stat` 现取，换包名或开工作资料也不用改脚本
+- **token**：`/data/adb/dsh_rb/token`（24 字节随机，0600），每小时同步一份进容器 `root/.dsh/rb_token`，容器重建后自动恢复
+- **审计**：`audit.log` 记录时间与命令前 200 字符，超 512 KB 自动截断；`service.log` 记启动/退出，超 256 KB 截断
+- **执行保护**：`timeout 300`、输出上限 8 MB、临时文件 `trap` 清理
+- **状态文件**：`/data/adb/dsh_rb/status` 写 pid、端口、rootfs、版本、handler 与 token 的 md5，诊断面板直读
+- **自愈**：`nc` 退出后 2 秒重启；`restart.sh` 供面板一键重启（延迟 2 秒执行，不会误杀调用者）
 
 ## 安装
 
 ```sh
+# 插件（手机本机引擎用 web profile）
 dsh plugin --profile web add dsh-go-root-bridge
+
+# 或直接装 tarball
+dsh plugin --profile web add /path/dsh-go-root-bridge-1.1.0.tgz
 ```
 
-## 使用
+模块：KSU 管理器 → 模块 → 从本地安装 `dsh_rootbridge-1.1.zip` → 重启手机。
 
-1. 打开对话详情 → 插件 → 「权限状态」面板
-2. 点「重新探测」：若桥未在线会自动提权拉起
-3. 状态显示 `root ✓（桥接 uid 0）` 即全盘可读
+装完在「引擎」页检查：`daemon.log` 首行应为
+`{"bridge": "online", "uid": 0, "backend": "rootd", …}`。
 
-## 安全说明
+## 排障
 
-- 所有 root 操作经由 Agent 的工具审批层，本插件**不提供**无审批的 root 入口
-- unix socket 权限 `0600`，仅限本机容器内访问
-- 插件不读取、不上传任何密钥；探测日志只含权限元数据
+| 现象 | 处理 |
+|---|---|
+| `rb` 报 `ConnectionRefused` | rootd 没起：面板「重启 rootd」；仍不行就重启手机（模块服务会自起） |
+| 诊断面板「47200 监听」红 | 同上；或看 `/data/adb/dsh_rb/service.log` 最后几行 |
+| `backend: "adb"` | rootd 不可用，走了 adb 兜底；配对表单可重新连 |
+| `reboot: errno 38` | 正常现象，reboot 超级调用是 KSU ≤1.x 通道，3.x 已移除；不影响 rootd |
 
-## 免责声明
+## 安全
 
-本插件以「已获得设备 root 授权」为前提，供设备所有者管理自己的设备。
-请遵守当地法律法规，勿用于未授权设备。
+- rootd 只监听 `127.0.0.1`，token 鉴权，不回显 token；模块目录 `0700`，token `0600`
+- unix socket `0600`；容器内的调用仍走 Agent 的审批层
+- 插件不上传任何密钥；诊断只含权限元数据与命令前缀
 
 ## License
 
