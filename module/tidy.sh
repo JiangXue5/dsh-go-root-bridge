@@ -5,6 +5,7 @@ BASE=/data/adb/dsh
 D=$BASE/bridge
 L=$D/tidy.log
 mkdir -p "$BASE/tmp" "$D"
+: >> "$L"; chmod 600 "$L" 2>/dev/null
 chmod 700 "$BASE" "$D" "$BASE/tmp"
 echo "== 清理前 ==" | tee -a "$L"
 ls -ld /data/adb/*dsh* /data/local/tmp/*dsh* /data/local/tmp/.rb* 2>/dev/null | tee -a "$L"
@@ -13,6 +14,7 @@ for old in /data/adb/dsh_rb /data/adb/dshrb /data/adb/dsh_rootbridge /data/adb/d
   [ -d "$old" ] && rm -rf "$old" && echo "removed $old" | tee -a "$L"
 done
 rm -rf /data/local/tmp/.rb_upload.b64 /data/local/tmp/.rb_* /data/local/tmp/dsh_rb* 2>/dev/null
+chmod 600 "$L" 2>/dev/null
 echo "== 清理后 ==" | tee -a "$L"
 ls -ld /data/adb/*dsh* /data/local/tmp/*dsh* 2>/dev/null | tee -a "$L"
 echo "== /data/adb/dsh 结构 ==" | tee -a "$L"

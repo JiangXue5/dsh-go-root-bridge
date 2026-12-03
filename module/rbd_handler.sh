@@ -6,8 +6,11 @@ D=/data/adb/dsh/bridge
 AUDIT=$D/audit.log
 MAXOUT=8000000
 mkdir -p "$D" 2>/dev/null
+chmod 600 "$AUDIT" 2>/dev/null
 
 cleanup() { [ -n "$TMP" ] && rm -f "$TMP"; }
+# 顺手清掉 10 分钟以上的孤儿临时文件（被 kill 的连接留下的）
+"$BB" find "$D" -name ".cmd.*" -mmin +10 -delete 2>/dev/null
 trap cleanup EXIT INT TERM
 
 # 找容器 rootfs（与 service.sh 同规则）

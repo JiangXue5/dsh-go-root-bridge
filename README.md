@@ -44,9 +44,9 @@ rb stat host:/path / rb mkdir host:/path / rb rm host:/path
 
 路径默认落在容器 rootfs；宿主真实路径加 `host:` 前缀（`/data`、`/system`、`/sdcard`、`/proc`…）。
 
-## KSU 模块 `dsh_rootbridge`（v1.4）
+## KSU 模块 `dsh_rootbridge`（v1.5）
 
-源码在 `module/`，打包好的 `dsh_rootbridge-1.4.zip` 可直接在 KSU 管理器安装，然后重启手机。
+源码在 `module/`，打包好的 `dsh_rootbridge-1.5.zip` 可直接在 KSU 管理器安装，然后重启手机。
 
 - **rootfs 自动探测**：扫 `/data/data/*/files/runtime/rootfs`、`/data/user/*/*/files/runtime/rootfs`，按 `bin/bash` / `opt/dsh` / `rb_token` 命中；uid/gid 用 `stat` 现取，换包名或开工作资料也不用改脚本
 - **token**：`/data/adb/dsh/bridge/token`（24 字节随机，0600），每小时同步一份进容器 `root/.dsh/rb_token`，容器重建后自动恢复
@@ -99,10 +99,10 @@ rb stat host:/path / rb mkdir host:/path / rb rm host:/path
 dsh plugin --profile web add dsh-go-root-bridge
 
 # 或直接装 tarball
-dsh plugin --profile web add /path/dsh-go-root-bridge-1.3.0.tgz
+dsh plugin --profile web add /path/dsh-go-root-bridge-1.3.2.tgz
 ```
 
-模块：KSU 管理器 → 模块 → 从本地安装 `dsh_rootbridge-1.4.zip` → 重启手机。
+模块：KSU 管理器 → 模块 → 从本地安装 `dsh_rootbridge-1.5.zip` → 重启手机。
 
 装完在「引擎」页检查：`daemon.log` 首行应为
 `{"bridge": "online", "uid": 0, "backend": "rootd", …}`。

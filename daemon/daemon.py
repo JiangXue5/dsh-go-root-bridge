@@ -285,7 +285,7 @@ def adb_op_write(path, b64):
     d = shlex.quote(os.path.dirname(p) or '/')
     su_exec('mkdir -p ' + d, 30)
     if BACKEND == 'rootd':
-        tmp = '/data/adb/dsh_rb/.up.b64'
+        tmp = '/data/adb/dsh/tmp/.up.b64'
         CH = 180000
         first = True
         for i in range(0, len(b64), CH):

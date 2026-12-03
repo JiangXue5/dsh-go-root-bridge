@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# KSU 模块 v1.3：开机常驻 127.0.0.1 root 命令通道（token 鉴权，只回环）
+# KSU 模块 v1.5：开机常驻 127.0.0.1 root 命令通道（token 鉴权，只回环）
 # 目录规范：/data/adb/dsh/bridge 放运行状态，/data/adb/dsh/tmp 放临时文件
 # 相对 v1.1：统一数据目录、开机迁移并清理历史遗留路径、状态文件加 layout 字段
 MODDIR=${0%/*}
@@ -9,6 +9,12 @@ D=$BASE/bridge
 TMPD=$BASE/tmp
 PORT=47200
 LOG=$D/service.log
+
+# 单实例：已有 service.sh 在跑就直接退出，避免两个 nc 抢 47200
+for p in $("$BB" ps -A -o pid,args | "$BB" grep -F "modules/dsh_rootbridge/service.sh" | "$BB" grep -v grep | "$BB" awk '{print $1}'); do
+  [ "$p" = "$$" ] && continue
+  "$BB" kill -0 "$p" 2>/dev/null && { echo "$("$BB" date '+%F %T') already running pid=$p, exit" >> "$D/service.log"; exit 0; }
+done
 
 # ---- 统一目录：旧版本散落在 /data/adb/dsh_rb 等位置，迁移后清掉 ----
 mkdir -p "$D" "$TMPD" 2>/dev/null
@@ -74,6 +80,7 @@ write_status() {
     echo "token_md5=$("$BB" md5sum "$D/token" 2>/dev/null | "$BB" cut -d' ' -f1)"
     echo "version=$(grep -m1 '^version=' "$MODDIR/module.prop" 2>/dev/null | "$BB" cut -d= -f2)"
   } > "$D/status.tmp" 2>/dev/null && "$BB" mv -f "$D/status.tmp" "$D/status"
+  chmod 600 "$D/status" 2>/dev/null
 }
 
 # ---- 把 token 同步进容器，容器内的桥靠它鉴权 ----
