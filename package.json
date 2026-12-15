@@ -1,7 +1,7 @@
 {
   "name": "dsh-go-root-bridge",
-  "version": "1.3.2",
-  "description": "Root bridge panel for dsh-go: kernel-level su escalation status, full-disk file access bridge (requires KernelSU-granted uid). Root 桥接面板：内核提权状态 + 全盘文件桥。",
+  "version": "1.3.3",
+  "description": "给 dsh-go 手机端的 Root 桥接插件：装好 KernelSU 模块后，容器里的助手可以直接使用宿主 root 权限，并带权限状态和诊断面板。",
   "license": "MIT",
   "private": false,
   "type": "module",
@@ -30,7 +30,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.2.1-rc.2 <0.3.0-0"
+    "dsh": ">=0.2.1-rc.2 <0.4.0-0"
   },
   "dshGo": {
     "v": 1,
@@ -71,9 +71,9 @@
   "author": "Koshca (https://github.com/saul-soul)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/saul-soul/dsh-go-root-bridge.git"
+    "url": "git+https://github.com/JiangXue5/dsh-go-root-bridge.git"
   },
   "bugs": {
-    "url": "https://github.com/saul-soul/dsh-go-root-bridge/issues"
+    "url": "https://github.com/JiangXue5/dsh-go-root-bridge/issues"
   }
 }

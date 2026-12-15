@@ -1,126 +1,118 @@
 # dsh-go-root-bridge · Root 桥接
 
-> 上游：[Koshca](https://github.com/saul-soul) · 本分支加装了 rootd 模块通道、诊断面板与会话注入
+给 DSH 手机版（dsh-go）用的 Root 桥接插件，适用于 KernelSU 系 root 的手机（KSU、KowSU 等）。
 
-dsh-go 原生插件：给容器内的 Agent 一条**不依赖 adb**的 root 通道，并在 App 里提供权限状态与诊断面板。
-适用于 KernelSU 系（KSU / KowSU 等内核级 root）设备。
+装好后，DSH 容器里的助手可以直接在手机上执行 root 命令、读写宿主文件，不用每次连 adb；手机界面里也会多出「权限状态」和「Root 诊断」两个面板。
 
-## 现在怎么拿 root
+> 最早来自 Koshca（https://github.com/saul-soul）的版本，这个仓库继续维护，并加上了 rootd 通道、诊断面板和会话说明注入。
 
-两条通道，插件自动选可用的一条：
+## 它能做什么
 
-| 通道 | 原理 | 依赖 |
+- 在容器里执行宿主 root 命令（uid 0），走本机 rootd 服务或 adb su。
+- 让助手读写手机宿主上的文件，比如 `/data`、`/system`、`/sdcard`、`/proc`。
+- 在对话详情页的「插件」页签 /「全部功能」里显示权限状态和诊断面板。
+- 自动安装 `rb` 命令，并把用法写进 `~/.dsh/AGENTS.md`，新对话会直接知道怎么用。
+
+## 怎么拿到 root
+
+插件会按顺序自动尝试两条通道：
+
+| 通道 | 怎么工作 | 需要什么 |
 |---|---|---|
-| **rootd**（默认） | KSU 模块 `dsh_rootbridge` 在开机时用 busybox `nc` 常驻 `127.0.0.1:47200`，token 鉴权、只回环；容器内的 daemon 连它执行命令 | 装一次模块 + 重启手机 |
-| **adb**（兜底） | `adb shell su -c '…'` | 无线调试配对 + KSU 里给 Shell 授权 |
-
-容器内的 root 执行实测：`uid=0(root) … context=u:r:ksu:s0`。
-
-## 面板
-
-- **权限状态**（`perms`）：提权状态、内核钩子、adb 状态、uid、reboot 通道、无线调试配对表单，以及「重新探测 / 注入说明 / 移除说明 / 复制报告」。
-- **Root 诊断**（`diag`）：rootd 的 pid 与运行时长、端口、模块版本、socket 往返耗时；检查清单（root 执行 / 47200 监听 / 模块文件 / token 与 handler / 延迟）；「重新自检 / 重启 rootd / 复制诊断」。
-
-两个面板都在对话详情页「插件」页签与「全部功能」里。
-
-## 会话注入（新对话自动知道）
-
-插件加载时会把一段带 `<!-- dsh-go-root-bridge:start/end -->` 标记的说明写进 `~/.dsh/AGENTS.md`：
-通道类型、uid、调用方式（`rb exec/list/read/write/stat/rm/mkdir`）、`host:` 前缀规则、何时不该用。
-重复执行只替换自己那段；面板里可一键「移除说明」。
-
-## 命令行
-
-容器内已装 `rb`（`/usr/local/bin/rb`，软链到 `/root/bin/rb`）：
-
-```sh
-rb ping                                  # 打印 id
-rb exec 'id'
-rb list host:/data/adb
-rb read host:/data/adb/ksu/log/dmesg.log | tail
-rb write host:/data/local/tmp/x - < x    # 内容走 stdin
-rb stat host:/path / rb mkdir host:/path / rb rm host:/path
-```
-
-路径默认落在容器 rootfs；宿主真实路径加 `host:` 前缀（`/data`、`/system`、`/sdcard`、`/proc`…）。
-
-## KSU 模块 `dsh_rootbridge`（v1.5）
-
-源码在 `module/`，打包好的 `dsh_rootbridge-1.5.zip` 可直接在 KSU 管理器安装，然后重启手机。
-
-- **rootfs 自动探测**：扫 `/data/data/*/files/runtime/rootfs`、`/data/user/*/*/files/runtime/rootfs`，按 `bin/bash` / `opt/dsh` / `rb_token` 命中；uid/gid 用 `stat` 现取，换包名或开工作资料也不用改脚本
-- **token**：`/data/adb/dsh/bridge/token`（24 字节随机，0600），每小时同步一份进容器 `root/.dsh/rb_token`，容器重建后自动恢复
-- **审计**：`audit.log` 记录时间与命令前 200 字符，超 512 KB 自动截断；`service.log` 记启动/退出，超 256 KB 截断
-- **执行保护**：`timeout 300`、输出上限 8 MB、临时文件 `trap` 清理
-- **状态文件**：`/data/adb/dsh/status` 写 pid、端口、rootfs、版本、handler 与 token 的 md5，诊断面板直读
-- **自愈**：`nc` 退出后 2 秒重启；`restart.sh` 供面板一键重启；`__RB_SYNC__` 让容器在 token 失配时请宿主重推一份（只写文件、不回传 token），daemon 收到 `__RB_DENY__` 会自动重试一次
-
-## 全自动（v1.3 起）
-
-装完两样东西之后不需要再点任何按钮：
-
-| 环节 | 谁来做 |
-|---|---|
-| `rb` 命令铺到 `/root/bin/rb` + `/usr/local/bin/rb` | 插件加载时自动写（内容变了才重写） |
-| daemon 常驻 + 掉线重拉 | 插件每小时守一次；`daemon/start.sh` 监督器永不放弃（退避最长 60s） |
-| daemon 找不到 root 时 | 常驻等待，每 10 秒轮询 rootd / adb / 内核通道，谁先可用就接谁 |
-| token 同步（容器重建、换包名） | 模块 `service.sh` 每 2 秒对齐一次；失配时 daemon 还会发 `__RB_SYNC__` 让宿主重推 |
-| 旧目录清理 | 开机自动跑 `tidy()` |
-| 会话说明块 | 插件加载时写入 `~/.dsh/AGENTS.md` |
-
-唯一的一次人工动作：**装模块后重启一次手机**（KernelSU 只在开机时执行模块脚本），之后开机即用。
-
-## 目录规范（v1.2 起）
-
-宿主侧只留两处，其余历史路径开机自动清理：
-
-```
-/data/adb/dsh/                      # 本插件全部数据（0700）
-├── bridge/
-│   ├── token                       # 24 字节随机，0600，每小时同步进容器
-│   ├── handler.sh                  # nc 连接处理器（每次开机从模块目录同步）
-│   ├── restart.sh                  # 面板「重启 rootd」调用
-│   ├── tidy.sh                     # 面板「整理目录」调用
-│   ├── status                      # pid / port / layout / rootfs / version / md5
-│   ├── audit.log                   # 时间 + 命令前 200 字符（512 KB 轮转）
-│   ├── service.log                 # 启动/退出（256 KB 轮转）
-│   └── tidy.log                    # 清理记录（64 KB 轮转）
-└── tmp/                            # 上传暂存，1 天以上自动清
-```
-
-开机时 `service.sh` 会：迁移旧 `token` → 删除 `/data/adb/dsh_rb`、`/data/adb/dshrb`、
-`/data/adb/dsh_rootbridge`、`/data/adb/dsh_rootd` 等遗留目录 → 清 `/data/local/tmp/.rb_*`。
-`/data/adb/modules/dsh_rootbridge` 是 KernelSU 规定的模块位置，无法搬动，属正常。
+| rootd（默认，推荐） | KernelSU 模块 `dsh_rootbridge` 开机后常驻 `127.0.0.1:47200`，只接受带 token 的本机请求 | 装一次模块，重启手机 |
+| adb（备用） | 通过无线调试配对后执行 `adb shell su` | 配对无线调试，并给 Shell 授权 |
 
 ## 安装
 
-```sh
-# 插件（手机本机引擎用 web profile）
-dsh plugin --profile web add dsh-go-root-bridge
+### 1. 安装插件
 
-# 或直接装 tarball
-dsh plugin --profile web add /path/dsh-go-root-bridge-1.3.2.tgz
+在手机上的 DSH 环境里运行（web profile）：
+
+```sh
+dsh plugin --profile web add github:JiangXue5/dsh-go-root-bridge
 ```
 
-模块：KSU 管理器 → 模块 → 从本地安装 `dsh_rootbridge-1.5.zip` → 重启手机。
+也可以下载 Release 里的 `dsh-go-root-bridge-1.3.3.tgz`，再运行：
 
-装完在「引擎」页检查：`daemon.log` 首行应为
-`{"bridge": "online", "uid": 0, "backend": "rootd", …}`。
+```sh
+dsh plugin --profile web add /path/to/dsh-go-root-bridge-1.3.3.tgz
+```
+
+装完重启一次 DSH 引擎（或 App）。插件加载后会自动做好这几件事：
+
+- 把 `rb` 命令放到 `/root/bin/rb` 和 `/usr/local/bin/rb`
+- 启动并守护 root 桥 daemon
+- 把 Root 桥接的用法写进 `~/.dsh/AGENTS.md`
+
+### 2. 安装 KernelSU 模块（使用 rootd 通道时需要）
+
+下载 Release 里的 `dsh_rootbridge-1.5.zip`，然后在 KernelSU 管理器里：模块 → 从本地安装 → 选择这个 zip → 重启手机。
+
+重启后 rootd 会自动启动，并和容器同步 token，不需要再手动点按钮。
+
+## 怎么用
+
+在容器终端里直接用 `rb`：
+
+```sh
+rb ping                              # 看桥接是否在线
+rb exec 'id'                         # 在宿主执行 root 命令
+rb list host:/data/adb               # 列出宿主目录
+rb read host:/data/adb/dsh/bridge/status   # 读宿主文件
+rb write host:/data/local/tmp/x - < x      # 写宿主文件，内容走 stdin
+rb stat host:/path                   # 看文件信息
+rb mkdir host:/path                  # 建目录
+rb rm host:/path                     # 删文件或目录
+```
+
+- 路径默认在容器自己的 rootfs；要操作手机宿主上的真实路径，加 `host:` 前缀，比如 `host:/data`、`host:/system`、`host:/sdcard`。
+- 想确认是不是真 root，看 `rb exec 'ls /data/adb'` 能不能列出宿主目录；只看 `id` 不够，容器里的 proot 也会把 uid 显示成 0。
+
+## 面板说明
+
+- **权限状态**：显示是否已提权、内核钩子、会话说明、adb 状态、uid、reboot 通道，还有无线调试配对表单，以及「重新探测 / 注入说明 / 移除说明 / 复制报告」。
+- **Root 诊断**：显示 rootd 的 pid、运行时间、端口、模块版本、token 和 handler 状态、socket 往返耗时、审计日志末尾，以及「重新自检 / 重启 rootd / 整理目录 / 同步 token / 复制诊断」。
+
+两个容易误会的地方：
+
+- **内核钩子**：这项检测的是 KernelSU 的 su 重定向钩子是否生效。容器里看不到 `/system/bin/su` 时，插件会通过 rootd 到宿主侧检测。就算显示未生效，也不影响 rootd / adb 通道。
+- **reboot 通道**：走 rootd 或 adb 时显示「可用（...本机服务）」。旧版 KernelSU 的 reboot 超级调用在 KSU 3.x 已经移除，显示「旧式内核通道不可用（errno 38）」属于正常现象，不影响 rootd。
 
 ## 排障
 
 | 现象 | 处理 |
 |---|---|
-| `rb` 报 `ConnectionRefused` | rootd 没起：面板「重启 rootd」/「整理目录」/「同步 token」；仍不行就重启手机（模块服务会自起） |
-| 诊断面板「47200 监听」红 | 同上；或看 `/data/adb/dsh/bridge/service.log` 最后几行 |
-| `backend: "adb"` | rootd 不可用，走了 adb 兜底；配对表单可重新连 |
-| `reboot: errno 38` | 正常现象，reboot 超级调用是 KSU ≤1.x 通道，3.x 已移除；不影响 rootd |
+| `rb` 报 `ConnectionRefused` | rootd 没起来：在面板里点「重启 rootd」，或重启手机（模块服务会自启） |
+| 诊断面板「47200 监听」显示红 | 同上；或看 `/data/adb/dsh/bridge/service.log` 最后几行 |
+| 面板显示 `backend: adb` | rootd 暂时不可用，走了 adb 兜底；可在「权限状态」里重新配对 |
+| `reboot: errno 38` 或「旧式内核通道不可用」 | 正常现象，不影响 rootd |
+| 安装插件提示 DSH 版本不兼容 | 需要 DSH `>=0.2.1-rc.2` 且 `<0.4.0` |
+
+## 目录和文件
+
+手机宿主上的数据统一放在 `/data/adb/dsh/`：
+
+```text
+/data/adb/dsh/
+├── bridge/
+│   ├── token          # 24 字节随机 token，权限 0600
+│   ├── handler.sh     # rootd 连接处理脚本
+│   ├── restart.sh     # 重启 rootd
+│   ├── tidy.sh        # 清理旧目录
+│   ├── status         # pid / 端口 / rootfs / 版本
+│   ├── audit.log      # 命令审计（自动轮转）
+│   └── service.log    # 启动 / 退出日志
+└── tmp/               # 上传暂存，超过 1 天自动清理
+```
+
+KernelSU 的模块文件在 `/data/adb/modules/dsh_rootbridge`，这是 KSU 规定的模块位置，属于正常情况。
 
 ## 安全
 
-- rootd 只监听 `127.0.0.1`，token 鉴权，不回显 token；模块目录 `0700`，token `0600`
-- unix socket `0600`；容器内的调用仍走 Agent 的审批层
-- 插件不上传任何密钥；诊断只含权限元数据与命令前缀
+- rootd 只监听 `127.0.0.1:47200`，请求要带 token；token 存在 `/data/adb/dsh/bridge/token`，权限 0600。
+- 模块目录和数据目录权限 0700，unix socket 权限 0600。
+- 插件不联网上传任何密钥，诊断只包含权限元数据和命令前缀。
+- root 命令的执行仍要经过 Agent 这边原有的审批流程。
 
 ## License
 

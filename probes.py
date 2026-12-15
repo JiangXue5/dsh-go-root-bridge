@@ -12,6 +12,25 @@ START = os.path.join(BASE, 'daemon', 'start.sh')
 out = {}
 
 
+def rootd_exec(cmd, timeout=10):
+    """在宿主 rootd 通道里执行命令，返回去掉结束标记的输出。"""
+    import base64 as _b64, socket as _sk
+    tok = open('/root/.dsh/rb_token').read().strip()
+    c = _sk.create_connection(('127.0.0.1', 47200), timeout=timeout)
+    c.settimeout(timeout)
+    try:
+        c.sendall((tok + '\n' + _b64.b64encode(cmd.encode()).decode() + '\n').encode())
+        buf = b''
+        while b'__RB_END__' not in buf:
+            ch = c.recv(4096)
+            if not ch:
+                break
+            buf += ch
+        return buf.decode('utf-8', 'replace').replace('__RB_END__', '').strip()
+    finally:
+        c.close()
+
+
 def read_uid():
     try:
         for line in open('/proc/self/status'):
@@ -132,6 +151,20 @@ try:
         out['backend'] = 'rootd'
 except Exception as e:
     out['rootd_err'] = type(e).__name__
+
+# ④-a-2 宿主侧 stat 钩子探测：容器 rootfs 里通常没有 /system/bin/su，
+# 本地 stat 会得到 ENOENT；经已连通的 rootd 在宿主命名空间比较 su 与 sh 的设备号。
+if out.get('rootd') and not out.get('stat_hook'):
+    try:
+        txt = rootd_exec("stat -c '%d' /system/bin/su /system/bin/sh 2>/dev/null")
+        devs = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+        if len(devs) >= 2 and all(v.isdigit() for v in devs[:2]):
+            out['stat_hook'] = devs[0] != devs[1]
+            out['ksud_dev'] = hex(int(devs[0]))
+            out['stat_hook_source'] = 'host-rootd'
+            out.pop('stat_err', None)
+    except Exception as e:
+        out['stat_hook_err'] = type(e).__name__
 
 # ④-b adb root 通道：KSU 3.x 已移除 reboot 超级调用，改由无线调试 su 提权
 out['adb_root'] = False
