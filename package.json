@@ -1,6 +1,6 @@
 {
   "name": "dsh-go-root-bridge",
-  "version": "1.3.3",
+  "version": "1.5.0",
   "description": "给 dsh-go 手机端的 Root 桥接插件：装好 KernelSU 模块后，容器里的助手可以直接使用宿主 root 权限，并带权限状态和诊断面板。",
   "license": "MIT",
   "private": false,

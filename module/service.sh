@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# KSU 模块 v1.5：开机常驻 127.0.0.1 root 命令通道（token 鉴权，只回环）
+# KSU 模块 v1.5.0：开机常驻 127.0.0.1 root 命令通道（token 鉴权，只回环）
 # 目录规范：/data/adb/dsh/bridge 放运行状态，/data/adb/dsh/tmp 放临时文件
 # 相对 v1.1：统一数据目录、开机迁移并清理历史遗留路径、状态文件加 layout 字段
 MODDIR=${0%/*}

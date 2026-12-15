@@ -1,6 +1,7 @@
 # dsh-go-root-bridge · Root 桥接
 
 给 DSH 手机版（dsh-go）用的 Root 桥接插件，适用于 KernelSU 系 root 的手机（KSU、KowSU 等）。
+插件和 KernelSU 模块使用同一个版本号，当前为 **1.5.0**。
 
 装好后，DSH 容器里的助手可以直接在手机上执行 root 命令、读写宿主文件，不用每次连 adb；手机界面里也会多出「权限状态」和「Root 诊断」两个面板。
 
@@ -32,10 +33,10 @@
 dsh plugin --profile web add github:JiangXue5/dsh-go-root-bridge
 ```
 
-也可以下载 Release 里的 `dsh-go-root-bridge-1.3.3.tgz`，再运行：
+也可以下载 Release 里的 `dsh-go-root-bridge-1.5.0.tgz`，再运行：
 
 ```sh
-dsh plugin --profile web add /path/to/dsh-go-root-bridge-1.3.3.tgz
+dsh plugin --profile web add /path/to/dsh-go-root-bridge-1.5.0.tgz
 ```
 
 装完重启一次 DSH 引擎（或 App）。插件加载后会自动做好这几件事：
@@ -46,7 +47,7 @@ dsh plugin --profile web add /path/to/dsh-go-root-bridge-1.3.3.tgz
 
 ### 2. 安装 KernelSU 模块（使用 rootd 通道时需要）
 
-下载 Release 里的 `dsh_rootbridge-1.5.zip`，然后在 KernelSU 管理器里：模块 → 从本地安装 → 选择这个 zip → 重启手机。
+下载 Release 里的 `dsh_rootbridge-1.5.0.zip`，然后在 KernelSU 管理器里：模块 → 从本地安装 → 选择这个 zip → 重启手机。
 
 重启后 rootd 会自动启动，并和容器同步 token，不需要再手动点按钮。
 
