@@ -1,7 +1,7 @@
 # dsh-go-root-bridge · Root 桥接
 
 给 DSH 手机版（dsh-go）用的 Root 桥接插件，适用于 KernelSU 系 root 的手机（KSU、KowSU 等）。
-插件和 KernelSU 模块使用同一个版本号，当前为 **1.5.0**。
+插件和 KernelSU 模块使用同一个版本号，当前为 **1.6.0**。
 
 装好后，DSH 容器里的助手可以直接在手机上执行 root 命令、读写宿主文件，不用每次连 adb；手机界面里也会多出「权限状态」和「Root 诊断」两个面板。
 
@@ -33,10 +33,10 @@
 dsh plugin --profile web add github:JiangXue5/dsh-go-root-bridge
 ```
 
-也可以下载 Release 里的 `dsh-go-root-bridge-1.5.0.tgz`，再运行：
+也可以下载 Release 里的 `dsh-go-root-bridge-1.6.0.tgz`，再运行：
 
 ```sh
-dsh plugin --profile web add /path/to/dsh-go-root-bridge-1.5.0.tgz
+dsh plugin --profile web add /path/to/dsh-go-root-bridge-1.6.0.tgz
 ```
 
 装完重启一次 DSH 引擎（或 App）。插件加载后会自动做好这几件事：
@@ -47,7 +47,7 @@ dsh plugin --profile web add /path/to/dsh-go-root-bridge-1.5.0.tgz
 
 ### 2. 安装 KernelSU 模块（使用 rootd 通道时需要）
 
-下载 Release 里的 `dsh_rootbridge-1.5.0.zip`，然后在 KernelSU 管理器里：模块 → 从本地安装 → 选择这个 zip → 重启手机。
+下载 Release 里的 `dsh_rootbridge-1.6.0.zip`，然后在 KernelSU 管理器里：模块 → 从本地安装 → 选择这个 zip → 重启手机。
 
 重启后 rootd 会自动启动，并和容器同步 token，不需要再手动点按钮。
 
@@ -87,7 +87,7 @@ rb rm host:/path                     # 删文件或目录
 | 诊断面板「47200 监听」显示红 | 同上；或看 `/data/adb/dsh/bridge/service.log` 最后几行 |
 | 面板显示 `backend: adb` | rootd 暂时不可用，走了 adb 兜底；可在「权限状态」里重新配对 |
 | `reboot: errno 38` 或「旧式内核通道不可用」 | 正常现象，不影响 rootd |
-| 安装插件提示 DSH 版本不兼容 | 需要 DSH `>=0.2.1-rc.2` 且 `<0.4.0` |
+| 安装插件提示 DSH 版本不兼容 | 1.6.0 起不限制 DSH 版本；确认安装的是 1.6.0 或更新的包 |
 
 ## 目录和文件
 
@@ -107,6 +107,12 @@ rb rm host:/path                     # 删文件或目录
 ```
 
 KernelSU 的模块文件在 `/data/adb/modules/dsh_rootbridge`，这是 KSU 规定的模块位置，属于正常情况。
+
+## 版本兼容
+
+- 不声明 `engines.dsh`，也不依赖 `@deepseek-ai/dsh-*` 包，任意 DSH 版本都可加载，不锁上限。
+- 没有 `dshGo` 服务或没有原生面板接口的旧版本，仍会自动铺好 `rb` 命令并启动 daemon，只是不显示界面面板。
+- 有 `dshGo.panel` 的版本会自动注册「权限状态」和「Root 诊断」面板；面板协议不兼容时只跳过界面，不影响 root 桥本身。
 
 ## 安全
 
