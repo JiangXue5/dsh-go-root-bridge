@@ -91,6 +91,15 @@ rb rm host:/path                     # 删文件或目录
 
 ## 目录和文件
 
+容器里的运行时文件放在 `~/.dsh/run/`（跟随 `$DSH_HOME`），不会写进插件所在的 `node_modules`：
+
+```text
+$DSH_HOME/run/
+├── rootbridge.sock      # 容器内 rb ↔ daemon 的 unix socket（0600）
+├── rootbridge.sock.lock # 单实例锁
+└── rootbridge.log       # daemon 与监督器日志（自动轮转）
+```
+
 手机宿主上的数据统一放在 `/data/adb/dsh/`：
 
 ```text

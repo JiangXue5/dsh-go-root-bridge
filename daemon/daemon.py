@@ -11,7 +11,10 @@ import subprocess
 import sys
 import time
 
-SOCK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.rootbridge.sock')
+DSH_HOME = os.environ.get('DSH_HOME') or '/root/.dsh'
+RUN_DIR = os.path.join(DSH_HOME, 'run')
+SOCK = os.path.join(RUN_DIR, 'rootbridge.sock')
+LEGACY_SOCK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.rootbridge.sock')
 HOST_PREFIX = '/proc/1/root'
 
 # ── adb root 后端（KSU 3.x 移除了 reboot 超级调用，改走 adb shell su）
@@ -369,12 +372,22 @@ def pick_backend():
 def main():
     # 单实例锁：多个监督器并存时只有一个能绑定 socket
     try:
+        os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
+    except OSError:
+        pass
+    try:
         import fcntl
         lk = open(SOCK + '.lock', 'w')
         fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         print(json.dumps({'bridge': 'dup-instance'}), flush=True)
         sys.exit(0)
+    # 旧版 socket/lock 在插件目录里，迁移后清掉，避免继续绑到 node_modules
+    for old in (LEGACY_SOCK, LEGACY_SOCK + '.lock'):
+        try:
+            os.remove(old)
+        except OSError:
+            pass
     # 先在容器视图里建好 socket（提权后 mount 视图会切换，但已打开的 fd 依然有效）
     try:
         os.remove(SOCK)

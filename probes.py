@@ -6,7 +6,8 @@ import subprocess
 import sys
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-SOCK = os.path.join(BASE, '.rootbridge.sock')
+DSH_HOME = os.environ.get('DSH_HOME') or '/root/.dsh'
+SOCK = os.path.join(DSH_HOME, 'run', 'rootbridge.sock')
 START = os.path.join(BASE, 'daemon', 'start.sh')
 
 out = {}
